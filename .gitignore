@@ -83,3 +83,9 @@ yarn.lock
 .pytype/
 *.tmp
 *.temp
+
+# Research notebook outputs
+research/artifacts/
+research/results/
+research/checkpoints/
+research/optuna/

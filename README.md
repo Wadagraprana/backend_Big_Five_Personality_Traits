@@ -2,6 +2,10 @@
 
 Production-ready Flask REST API template dengan **Clean Code Architecture**. Cocok untuk backend application, ML deployment, dan REST API development.
 
+## Model Development
+
+The Big Five personality prediction model (Swin Transformer + Multi-Frame + Ada-DF, 10 experimental stages) is developed in [`research/`](research/). See [research/README.md](research/README.md) for the method, data setup and how to reproduce the experiments.
+
 ## Study Case
 **Student Management & GPA Prediction System**
 
