@@ -27,11 +27,17 @@ class Config:
     CORS_ORIGINS = os.getenv('CORS_ORIGINS', '*').split(',')
 
     # Upload Configuration
-    MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16 MB
+    MAX_CONTENT_LENGTH = 50 * 1024 * 1024  # 50 MB (upload video dari HP bisa besar)
     UPLOAD_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')
+    ALLOWED_VIDEO_EXTENSIONS = {'mp4', 'webm', 'mov', 'avi'}
 
     # ML Models Path
     ML_MODELS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ml_models')
+
+    # Big Five Personality Model (bundle .pth dari notebook Kaggle)
+    # Saat ini: smoke model (label sintetis). Ganti ke 'bigfive_stage07.pth' setelah run Kaggle dengan label asli.
+    PERSONALITY_MODEL_PATH = os.getenv('PERSONALITY_MODEL_PATH', os.path.join(ML_MODELS_PATH, 'bigfive_stage01_synthetic.pth'))
+    ML_DEVICE = os.getenv('ML_DEVICE', 'auto')  # auto | cpu | cuda
 
     # ===========================================
     # Database (Optional - uncomment jika perlu)

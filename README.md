@@ -1,4 +1,6 @@
-# Flask API Template - Clean Architecture
+# Big Five Personality Traits Backend - Flask Clean Architecture
+
+Backend Flask untuk prediksi Big Five personality dari video wajah, dibangun di atas template berikut:
 
 Production-ready Flask REST API template dengan **Clean Code Architecture**. Cocok untuk backend application, ML deployment, dan REST API development.
 
@@ -10,6 +12,94 @@ Contoh implementasi lengkap dengan:
 - ML prediction service untuk GPA
 - Clean architecture dengan layer separation yang jelas
 - Validation, error handling, dan response standardization
+
+## Big Five Personality Prediction
+
+Endpoint `POST /api/predict/personality` menerima **video wajah** dan mengembalikan kelas **Big Five (OCEAN)** per trait: extraversion, neuroticism, agreeableness, conscientiousness, openness.
+
+Model = bundle `.pth` hasil export notebook Kaggle `big_five_face_pipeline.ipynb` (Part 2 §2.10). Notebook ada di branch `research-model-development`, bukan di `main`.
+
+> ⚠️ **Model saat ini = smoke model** (`ml_models/bigfive_stage01_synthetic.pth`), **bukan model final**.
+> - Asalnya: run smoke Kaggle, Stage 1 (Swin + mean pooling, 4 kelas Q1–Q4), 3 epoch pada 50 clip Hugging Face dengan **label acak**.
+> - Test acc 0.14, di bawah chance 0.25. Prediksinya tidak bermakna; model ini hanya untuk tes wiring.
+> - `/info` dan setiap response prediksi berisi `synthetic_labels: true` dan `warning`.
+> - Bundle dibangun offline dari `checkpoints/synthetic/stage_01_best.pt`, dengan langkah yang sama seperti export cell.
+>
+> **Untuk model final:** jalankan notebook di Kaggle dengan `DATA_SOURCE="kaggle"`, `ALLOW_SYNTHETIC_LABELS=False`, `DATA_PROFILE="full"` dan `MODEL_PROFILE="stages_6_10"`, lalu export cell §2.10 (`EXPORT_STAGE=7`). Hasilnya diambil dari `export/` (lihat *Model file* di bawah).
+
+- **Stage 7** (target final): Swin-T + emotion branch (DeepFace) + frame attention + Ada-DF, **3 kelas**.
+- Bundle berisi bobot (termasuk Swin), config stage, traits, nama kelas, kuartil, setting preprocessing, metrics, dan versi package.
+- Di-load dengan `torch.load(weights_only=True)` + `load_state_dict(strict=True)`.
+
+**Pipeline per video** (sama persis dengan Part 1 notebook):
+1. Video dibagi 5 segmen dan diambil setiap 5 frame. Skor frame = sharpness 0.8 + alignment wajah 0.2; MTCNN hanya dijalankan pada 3 frame tertajam.
+2. Wajah di-crop ke 224×224 lalu melewati JPEG q=95 encode/decode.
+3. Emotion 7-d dari DeepFace (`detector_backend="skip"`).
+4. Swin + emotion → frame attention → Ada-DF → softmax per trait.
+
+**Arti output:** kelas kuartil relatif terhadap populasi training. Model 3 kelas: `low` (< Q1), `medium` (Q1–Q3), `high` (> Q3). Model 4 kelas (smoke model): `Q1`–`Q4`. Ini **bukan** skor kontinu dan **bukan** asesmen klinis. Pada skema 3 kelas, menebak "medium" saja sudah memberi akurasi ±0.50.
+
+### Model file (Git LFS)
+
+`ml_models/*.pth` dan `ml_models/*.pt` disimpan dengan **Git LFS**:
+
+```bash
+git lfs install
+git clone https://github.com/Wadagraprana/backend_Big_Five_Personality_Traits.git
+# kalau sudah clone tanpa LFS:
+git lfs pull
+```
+
+Default path: `ml_models/bigfive_stage01_synthetic.pth` (smoke model). Ganti dengan env `PERSONALITY_MODEL_PATH`, atau ubah default di `config.py` ke `bigfive_stage07.pth` setelah model final tersedia. Model di-load secara lazy saat request pertama, jadi endpoint lain tetap jalan walaupun model belum ada (endpoint personality → 503).
+
+Untuk mengganti model: jalankan notebook di Kaggle → tab **Output** → `export/` → download `bigfive_stageXX_<tag>.pth` dan `_parity.pt` → taruh di `ml_models/` → jalankan `pytest tests/test_bigfive_parity.py`.
+
+> Bundle dengan `synthetic_labels: true` (lihat `/api/predict/personality/info`) hanya untuk tes wiring. **Jangan di-deploy.**
+
+### Install dependency ML
+
+```bash
+# torch CPU-only (tanpa GPU)
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt
+# MTCNN: HARUS --no-deps, kalau tidak torch ikut di-downgrade
+pip install facenet-pytorch --no-deps
+```
+
+- Bobot DeepFace (emotion) di-download ke `~/.deepface` pada pemanggilan pertama. Set `DEEPFACE_HOME` untuk mengubah lokasi.
+- Tanpa `facenet-pytorch`, backend memakai Haar cascade (butuh `opencv-python-headless<5`), dan prediksi sedikit bergeser.
+- Tanpa `deepface`, emotion selalu "neutral". `/info` menampilkan `face_detector` dan `emotion_available` untuk mengecek hal ini.
+
+### Contoh
+
+```bash
+curl -X POST http://localhost:5000/api/predict/personality -F "video=@clip.mp4"
+```
+
+```json
+{
+  "success": true,
+  "message": "Prediksi kepribadian berhasil",
+  "data": {
+    "model_version": "stage07-kaggle-v1",
+    "synthetic_labels": false,
+    "faces_found": 5,
+    "frame_idx": [10, 95, 180, 270, 355],
+    "frame_weights": [0.18, 0.22, 0.20, 0.21, 0.19],
+    "traits": {
+      "extraversion": {"class": 2, "label": "high", "confidence": 0.61,
+                       "probabilities": {"low": 0.12, "medium": 0.27, "high": 0.61}}
+    }
+  }
+}
+```
+
+| Status | Arti |
+|---|---|
+| 400 | field `video` tidak ada / ekstensi bukan mp4, webm, mov, avi |
+| 413 | file > 50 MB |
+| 422 | video tidak bisa dibaca |
+| 503 | model / dependency ML belum tersedia |
 
 ## Arsitektur Clean Code
 
@@ -48,14 +138,19 @@ flask-api-template/
 │   │
 │   ├── ml/                              # ML SERVICE LAYER
 │   │   ├── __init__.py
-│   │   └── prediction_service.py        # GPA prediction service
+│   │   ├── prediction_service.py        # GPA prediction service
+│   │   ├── personality_service.py       # Big Five prediction service
+│   │   └── bigfive/
+│   │       ├── model.py                 # PersonalityModel + load_bundle
+│   │       └── preprocess.py            # video -> faces + emotion
 │   │
 │   ├── api/                             # PRESENTATION LAYER
 │   │   ├── __init__.py                  # API Blueprint
 │   │   ├── controllers/                 # HTTP controllers
 │   │   │   ├── __init__.py
 │   │   │   ├── student_controller.py
-│   │   │   └── prediction_controller.py
+│   │   │   ├── prediction_controller.py
+│   │   │   └── personality_controller.py
 │   │   └── schemas/                     # DTOs & validation
 │   │       ├── __init__.py
 │   │       └── student_schema.py
@@ -65,7 +160,7 @@ flask-api-template/
 │       ├── response.py
 │       └── exceptions.py
 │
-├── ml_models/                           # Trained ML models
+├── ml_models/                           # Trained ML models (bundle .pth, Git LFS)
 ├── uploads/                             # Upload folder
 ├── tests/                               # Unit & integration tests
 ├── docs/                                # Documentation
@@ -184,6 +279,8 @@ curl http://localhost:5000/api/
 |--------|----------|-------------|
 | POST | `/api/predict/gpa` | Predict student GPA |
 | POST | `/api/predict/batch` | Batch GPA prediction |
+| POST | `/api/predict/personality` | Big Five dari video (multipart field `video`) |
+| GET | `/api/predict/personality/info` | Info model Big Five (stage, kelas, metrics) |
 
 ## Contoh Penggunaan
 

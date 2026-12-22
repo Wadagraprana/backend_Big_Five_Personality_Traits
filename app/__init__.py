@@ -39,7 +39,7 @@ def create_app(config_class=None):
     @app.route('/')
     def index():
         return {
-            'message': 'Welcome to Flask API Template',
+            'message': 'Welcome to Big Five Personality Traits API',
             'version': '1.0.0',
             'docs': '/api'
         }
@@ -65,6 +65,11 @@ def _register_error_handlers(app):
     @app.errorhandler(404)
     def not_found(error):
         return jsonify({'success': False, 'message': 'Not found'}), 404
+
+    @app.errorhandler(413)
+    def too_large(error):
+        limit_mb = app.config.get('MAX_CONTENT_LENGTH', 0) // (1024 * 1024)
+        return jsonify({'success': False, 'message': f'File terlalu besar (maks {limit_mb} MB)'}), 413
 
     @app.errorhandler(500)
     def internal_error(error):
